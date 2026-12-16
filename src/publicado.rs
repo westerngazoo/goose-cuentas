@@ -11,7 +11,12 @@ use guion_tablero::post::{leer_estado, Estado};
 
 /// Reescribe la línea `estado:` del README y devuelve la línea nueva. Si ya
 /// estaba publicado, solo agrega el enlace donde decía «enlace pendiente».
-pub fn marcar(readme: &Path, fecha: &str, enlace: Option<&str>) -> Result<String, String> {
+pub fn marcar(
+    readme: &Path,
+    fecha: &str,
+    enlace: Option<&str>,
+    hora: Option<&str>,
+) -> Result<String, String> {
     if !guion_tablero::fecha::es_fecha(fecha) {
         return Err(format!("fecha «{fecha}»: AAAA-MM-DD"));
     }
@@ -22,15 +27,21 @@ pub fn marcar(readme: &Path, fecha: &str, enlace: Option<&str>) -> Result<String
     }
     let texto =
         std::fs::read_to_string(readme).map_err(|e| format!("{}: {e}", readme.display()))?;
-    let nuevo =
-        reescribir(&texto, fecha, enlace).map_err(|e| format!("{}: {e}", readme.display()))?;
+    let nuevo = reescribir(&texto, fecha, enlace, hora)
+        .map_err(|e| format!("{}: {e}", readme.display()))?;
     let linea = leer_estado(&nuevo).expect("la línea se acaba de escribir");
     std::fs::write(readme, &nuevo).map_err(|e| format!("{}: {e}", readme.display()))?;
     Ok(format!("{}{}", linea.prefijo, linea.valor))
 }
 
-/// El texto del README con la línea `estado:` reescrita.
-pub fn reescribir(texto: &str, fecha: &str, enlace: Option<&str>) -> Result<String, String> {
+/// El texto del README con la línea `estado:` reescrita. Con `hora` («HH:MM»)
+/// la nota dice `publicado (2026-12-16 14:05, …)`; sin ella, como siempre.
+pub fn reescribir(
+    texto: &str,
+    fecha: &str,
+    enlace: Option<&str>,
+    hora: Option<&str>,
+) -> Result<String, String> {
     let l = leer_estado(texto).ok_or("el README no tiene línea `estado:`")?;
     let valor = if l.estado == Some(Estado::Publicado) {
         let e = enlace.ok_or("ya está publicado")?;
@@ -42,8 +53,12 @@ pub fn reescribir(texto: &str, fecha: &str, enlace: Option<&str>) -> Result<Stri
         }
         l.valor.replacen("enlace pendiente", e, 1)
     } else {
+        let cuando = match hora {
+            Some(h) => format!("{fecha} {h}"),
+            None => fecha.to_string(),
+        };
         format!(
-            "publicado ({fecha}, {}). Antes: {}",
+            "publicado ({cuando}, {}). Antes: {}",
             enlace.unwrap_or("enlace pendiente"),
             l.valor
         )
@@ -74,6 +89,7 @@ mod tests {
             README,
             "2026-10-21",
             Some("https://www.instagram.com/reel/abc/"),
+            None,
         )
         .unwrap();
         assert_eq!(
@@ -86,22 +102,33 @@ mod tests {
 
     #[test]
     fn el_enlace_llega_despues() {
-        let t = reescribir(README, "2026-10-21", None).unwrap();
+        let t = reescribir(README, "2026-10-21", None, None).unwrap();
         assert!(t.contains("publicado (2026-10-21, enlace pendiente)"));
-        assert!(reescribir(&t, "2026-10-22", None)
+        assert!(reescribir(&t, "2026-10-22", None, None)
             .unwrap_err()
             .contains("ya está publicado"));
-        let u = reescribir(&t, "2026-10-22", Some("https://x.y/z")).unwrap();
+        let u = reescribir(&t, "2026-10-22", Some("https://x.y/z"), None).unwrap();
         assert!(u.contains("publicado (2026-10-21, https://x.y/z). Antes: listo"));
-        assert!(reescribir(&u, "2026-10-22", Some("https://x.y/z"))
+        assert!(reescribir(&u, "2026-10-22", Some("https://x.y/z"), None)
             .unwrap_err()
             .contains("ya tiene"));
     }
 
     #[test]
     fn sin_linea_de_estado() {
-        assert!(reescribir("# x\n", "2026-10-21", None)
+        assert!(reescribir("# x\n", "2026-10-21", None, None)
             .unwrap_err()
             .contains("estado"));
+    }
+
+    #[test]
+    fn con_hora_la_nota_lleva_fecha_y_hora_y_sigue_siendo_publicado() {
+        let t = reescribir(README, "2026-12-16", Some("https://x.y/z"), Some("14:05")).unwrap();
+        assert!(t.contains("publicado (2026-12-16 14:05, https://x.y/z). Antes: listo"));
+        assert_eq!(leer_estado(&t).unwrap().estado, Some(Estado::Publicado));
+        // el enlace que llega después se completa igual
+        let p = reescribir(README, "2026-12-16", None, Some("14:05")).unwrap();
+        let q = reescribir(&p, "2026-12-17", Some("https://x.y/z"), None).unwrap();
+        assert!(q.contains("publicado (2026-12-16 14:05, https://x.y/z). Antes: listo"));
     }
 }

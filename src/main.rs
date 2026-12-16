@@ -33,8 +33,9 @@ uso: cuentas [--vault DIR] <comando>
         [--formato reel|short|youtube] [--prioridad alta|normal|baja] [--para AAAA-MM-DD]
         [--nivel N] [--variante A --variante B] [--remake <post viejo>] [--notas \"…\"]
   pedidos [<cuenta>]              los encargos y su estado
-  publicado <cuenta> <post> [--enlace URL] [--fecha F]
-                                  el dueño lo subió: marca su README
+  publicado <cuenta> <post> [--enlace URL] [--fecha F] [--hora HH:MM]
+                                  el dueño lo subió: marca su README; la hora (24 h, de esta
+                                  máquina) es la de ahora si la fecha es hoy, o la que des
 
   ui [--puerto N]                 la interfaz en http://127.0.0.1:7171 (solo en esta máquina)
 
@@ -387,9 +388,21 @@ fn correr(v: Vec<String>) -> Result<(), String> {
             Ok(())
         }
         ["publicado", cuenta, post] => {
-            a.solo(&["--vault", "--fecha", "--enlace"])?;
-            let (readme, linea, repo) =
-                acciones::marcar_publicado(&vault, cuenta, post, &fecha, a.valor("--enlace"))?;
+            a.solo(&["--vault", "--fecha", "--enlace", "--hora"])?;
+            let hora = goose_cuentas::hora::resolver(
+                a.valor("--hora"),
+                &fecha,
+                &hoy,
+                goose_cuentas::hora::ahora(),
+            )?;
+            let (readme, linea, repo) = acciones::marcar_publicado(
+                &vault,
+                cuenta,
+                post,
+                &fecha,
+                a.valor("--enlace"),
+                hora.as_deref(),
+            )?;
             println!("{readme}\n{linea}");
             println!("(falta el commit en {})", repo.display());
             Ok(())

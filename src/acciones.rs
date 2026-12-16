@@ -77,6 +77,7 @@ pub fn marcar_publicado(
     post: &str,
     fecha: &str,
     enlace: Option<&str>,
+    hora: Option<&str>,
 ) -> Result<(String, String, PathBuf), String> {
     if !slug_valido(post) {
         return Err(format!("post «{post}»: el nombre de su carpeta"));
@@ -93,7 +94,7 @@ pub fn marcar_publicado(
         .iter()
         .find(|p| p.nombre == post)
         .ok_or_else(|| format!("{} no tiene el post «{post}»", c.nombre))?;
-    let linea = publicado::marcar(&p.dir.join("README.md"), fecha, enlace)?;
+    let linea = publicado::marcar(&p.dir.join("README.md"), fecha, enlace, hora)?;
     Ok((format!("{}/README.md", p.ruta), linea, repo))
 }
 
@@ -254,6 +255,9 @@ pub struct Paquete {
     pub carpeta: String,
     pub publicado: bool,
     pub fecha: Option<String>,
+    pub hora: Option<String>,
+    /// El día de la semana de `fecha`, calculado.
+    pub dia: Option<&'static str>,
     pub enlace: Option<String>,
     /// Rutas relativas a la raíz del repo (para `/archivo?ruta=`).
     pub video: Option<String>,
@@ -404,7 +408,9 @@ fn secciones_de(
                         titulo: e.titulo,
                         carpeta: e.carpeta,
                         publicado: e.publicado,
+                        dia: e.fecha.as_deref().and_then(crate::hora::dia_semana),
                         fecha: e.fecha,
+                        hora: e.hora,
                         enlace: e.enlace,
                         video,
                         portada,
@@ -458,6 +464,7 @@ pub fn marcar_orden(
     carpeta: &str,
     fecha: &str,
     enlace: Option<&str>,
+    hora: Option<&str>,
 ) -> Result<Vec<String>, String> {
     if !guion_tablero::fecha::es_fecha(fecha) {
         return Err(format!("fecha «{fecha}»: AAAA-MM-DD"));
@@ -484,7 +491,7 @@ pub fn marcar_orden(
             carpeta.trim_end_matches('/')
         )
     })?;
-    let nuevo = crate::orden::marcar(&texto, carpeta, fecha, enlace)?;
+    let nuevo = crate::orden::marcar(&texto, carpeta, fecha, enlace, hora)?;
     std::fs::write(&archivo, nuevo).map_err(|e| format!("{}: {e}", archivo.display()))?;
     let mut hecho = vec![format!("ORDEN.md: «{carpeta}» publicado")];
 
@@ -498,7 +505,7 @@ pub fn marcar_orden(
                 let mismo = std::fs::canonicalize(c.raiz.join(pub_dir)).ok();
                 if mismo.is_some() && mismo == destino {
                     let readme = p.dir.join("README.md");
-                    match publicado::marcar(&readme, fecha, enlace) {
+                    match publicado::marcar(&readme, fecha, enlace, hora) {
                         Ok(_) => hecho.push(format!("{}/README.md: publicado", p.ruta)),
                         Err(e) => hecho.push(format!("{}/README.md: {e}", p.ruta)),
                     }

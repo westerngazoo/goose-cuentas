@@ -442,7 +442,7 @@ a.btn { text-decoration: none; display: inline-block; }
       </label>
     </div>
     <div class="card tabla" style="margin-top:12px"><table id="t-posts"></table></div>
-    <p class="nota">«Ya lo subí» escribe en el README del post en su repo: publicado, la fecha y el enlace. El commit lo haces tú o el agente.</p>
+    <p class="nota">«Ya lo subí» escribe en el README del post en su repo: publicado, la fecha, la hora (la de ahora, o la que escribas) y el enlace. El commit lo haces tú o el agente.</p>
   </section>
 </main>
 <footer id="vault"></footer>
@@ -862,7 +862,7 @@ function pintarPosts() {
     (ps.length ? ps.map(p => {
       const m = ultima(p.nombre);
       const accion = p.estado === "listo"
-        ? `<form class="acciones" data-subir="${esc(p.nombre)}"><input name="enlace" placeholder="https://www.instagram.com/reel/…" style="max-width:240px"><button class="btn sec">Ya lo subí</button></form>`
+        ? `<form class="acciones" data-subir="${esc(p.nombre)}"><input name="enlace" placeholder="https://www.instagram.com/reel/…" style="max-width:240px"><input name="hora" placeholder="HH:MM (si no, ahora)" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" style="max-width:130px"><button class="btn sec">Ya lo subí</button></form>`
         : "";
       const linea = `${miles(m && m.vistas)} vistas · ${miles(m && m.likes)} likes · ${m ? "medido el " + esc(m.fecha) : "sin medir"}`;
       return `<tr><td><b>${esc(p.titulo || p.nombre)}</b><div class="handle">${esc(p.nombre)}</div><div class="posts-linea">${linea}</div></td><td><span class="chip ${esc(p.estado || "")}">${esc(p.estado || "sin estado")}</span></td>` +
@@ -870,10 +870,10 @@ function pintarPosts() {
     }).join("") : `<tr><td colspan="6" class="vacio">Ningún post con ese estado.</td></tr>`) + "</tbody>";
   document.querySelectorAll("[data-subir]").forEach(f => f.addEventListener("submit", async ev => {
     ev.preventDefault();
-    const post = f.dataset.subir, enlace = f.elements.enlace.value.trim();
-    if (!confirm(`¿Marcar «${post}» como publicado hoy${enlace ? " con ese enlace" : " (enlace pendiente)"}?`)) return;
+    const post = f.dataset.subir, enlace = f.elements.enlace.value.trim(), hora = f.elements.hora.value.trim();
+    if (!confirm(`¿Marcar «${post}» como publicado hoy${hora ? " a las " + hora : ""}${enlace ? " con ese enlace" : " (enlace pendiente)"}?`)) return;
     const msg = document.createElement("span"); f.appendChild(msg);
-    await enviar("/api/publicado", { cuenta: c.slug, post, enlace: enlace || null }, msg);
+    await enviar("/api/publicado", { cuenta: c.slug, post, enlace: enlace || null, hora: hora || null }, msg);
   }));
 }
 $("#x-cuenta").addEventListener("change", pintarPosts);
@@ -908,13 +908,17 @@ function encabezado(s, quedan) {
     (s.nota ? `<details><summary>Notas de la cuenta</summary><pre>${esc(s.nota)}</pre></details>` : "");
 }
 function colorDe(s) { const c = cta(s.cuenta); return c && c.color ? ` style="--c:${esc(c.color)}"` : ""; }
+// «2026-12-16 · miércoles 14:05»: la fecha, el día y la hora si se anotaron
+function cuando(p) {
+  return [p.fecha, [p.dia, p.hora].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
+}
 // un paquete desplegado: el video, el caption, el alt text, las rutas y «Ya lo subí»
 function tarjeta(s, p, i, sig) {
   const esSig = i === sig;
   const clase = p.publicado ? "hecho" : (esSig ? "siguiente" : "");
   const pri = esSig ? "btn" : "btn sec";
   const estado = p.publicado
-    ? `<span class="chip publicado">publicado${p.fecha ? " · " + esc(p.fecha) : ""}</span>${p.enlace ? ` <a href="${esc(p.enlace)}" target="_blank" rel="noopener">ver</a>` : ""}`
+    ? `<span class="chip publicado">publicado${p.fecha ? " · " + esc(cuando(p)) : ""}</span>${p.enlace ? ` <a href="${esc(p.enlace)}" target="_blank" rel="noopener">ver</a>` : ""}`
     : (esSig ? `<span class="chip listo">el siguiente</span>` : `<span class="chip">por subir</span>`);
   const video = p.video
     ? `<video controls preload="metadata" ${p.portada ? `poster="${url(p.portada)}"` : ""} src="${url(p.video)}"></video>`
@@ -940,6 +944,7 @@ function tarjeta(s, p, i, sig) {
       ${p.falta.length ? `<div class="avisos">Falta: ${p.falta.map(esc).join(", ")}</div>` : ""}
       ${!p.publicado || !p.enlace ? `<form class="acciones subir">
         <input name="enlace" placeholder="enlace del reel (opcional)">
+        ${p.publicado ? "" : `<input name="hora" placeholder="hora HH:MM (si no, ahora)" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" style="max-width:150px">`}
         <button class="${pri}">${p.publicado ? "Guardar enlace" : "Ya lo subí"}</button><span class="msg"></span></form>` : ""}
     </div>
   </div>`;
@@ -947,7 +952,7 @@ function tarjeta(s, p, i, sig) {
 // un paquete plegado: una fila que se abre
 function fila(s, p, i) {
   const estado = p.publicado
-    ? `<span class="chip publicado">publicado${p.fecha ? " · " + esc(p.fecha) : ""}</span>`
+    ? `<span class="chip publicado">publicado${p.fecha ? " · " + esc(cuando(p)) : ""}</span>`
     : `<span class="chip">por subir</span>`;
   return `<div class="card paquete-fila${p.publicado ? " hecho" : ""}"${colorDe(s)}>
     <span class="num">${i + 1}</span><span class="t">${esc(p.titulo)}</span>${estado}
@@ -1011,8 +1016,9 @@ function pintarOrden() {
     if (f) f.addEventListener("submit", async ev => {
       ev.preventDefault();
       const enlace = f.elements.enlace.value.trim();
-      if (!p.publicado && !confirm(`¿Marcar «${p.titulo}» como publicado hoy?`)) return;
-      const ok = await enviar("/api/orden/publicado", { carpeta: p.carpeta, enlace: enlace || null }, f.querySelector(".msg"));
+      const hora = f.elements.hora ? f.elements.hora.value.trim() : "";
+      if (!p.publicado && !confirm(`¿Marcar «${p.titulo}» como publicado hoy${hora ? " a las " + hora : ""}?`)) return;
+      const ok = await enviar("/api/orden/publicado", { carpeta: p.carpeta, enlace: enlace || null, hora: hora || null }, f.querySelector(".msg"));
       if (ok) { abiertos.delete(p.carpeta); await cargarOrden(); }
     });
   });
