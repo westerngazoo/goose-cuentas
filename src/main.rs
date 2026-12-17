@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use goose_cuentas::estadisticas::{self, Medicion, Seguidores, Unidad};
 use goose_cuentas::registro::Registro;
 use goose_cuentas::vault::{inicio, Config, Vault};
-use goose_cuentas::{acciones, ui};
+use goose_cuentas::{acciones, comentarios, ui};
 
 const USO: &str = "\
 cuentas — la administración local de las cuentas de la casa
@@ -28,6 +28,13 @@ uso: cuentas [--vault DIR] <comando>
                                   --nosegu: % de las vistas de no seguidores (0 a 100)
   stats seguidores <cuenta> <N> [--fecha F] [--nota TEXTO]
   stats ver [<cuenta>] [--json]   las mediciones tal como están en el vault
+
+  comentarios agregar <cuenta> <post> --autor A --texto T --clase C [--borrador B]
+              [--nota TEXTO] [--fecha F]   un comentario leído y su borrador (solo duda-fisica
+                                  y argumento-equipo admiten borrador); no repite el mismo
+  comentarios ver [<cuenta>] [--estado E] [--json]
+  comentarios marcar <cuenta> <1,2,5> --a aprobado|descartado|publicado
+  comentarios lote <cuenta> [--fecha F]   escribe comentarios/lote-F.md con lo nuevo
 
   pedir <cuenta> <idea…>          pide un reel: un encargo en el repo de la cuenta
         [--formato reel|short|youtube] [--prioridad alta|normal|baja] [--para AAAA-MM-DD]
@@ -324,6 +331,92 @@ fn correr(v: Vec<String>) -> Result<(), String> {
                     );
                 }
             }
+            Ok(())
+        }
+        ["comentarios", "agregar", cuenta, post] => {
+            a.solo(&[
+                "--vault",
+                "--fecha",
+                "--autor",
+                "--texto",
+                "--clase",
+                "--borrador",
+                "--nota",
+            ])?;
+            let pedido = |k: &str| a.valor(k).ok_or(format!("falta {k}"));
+            let n = comentarios::Nuevo {
+                fecha,
+                cuenta: cuenta.to_string(),
+                post: post.to_string(),
+                autor: pedido("--autor")?.to_string(),
+                texto: pedido("--texto")?.to_string(),
+                clase: comentarios::Clase::leer(pedido("--clase")?)?,
+                borrador: a.valor("--borrador").unwrap_or("").to_string(),
+                nota: a.valor("--nota").unwrap_or("").to_string(),
+            };
+            let reg = Registro::leer(&vault.registro())?;
+            match comentarios::agregar(&vault.comentarios_csv(), &n, &reg)? {
+                comentarios::Agregado::Nuevo(id) => println!("agregado #{id}"),
+                comentarios::Agregado::Repetido(id) => println!("ya estaba #{id}"),
+            }
+            Ok(())
+        }
+        ["comentarios", "ver", resto @ ..] if resto.len() <= 1 => {
+            a.solo(&["--vault", "--estado", "--json"])?;
+            let estado = a
+                .valor("--estado")
+                .map(comentarios::Estado::leer)
+                .transpose()?;
+            let cuenta = resto.first().copied();
+            if let Some(c) = cuenta {
+                Registro::leer(&vault.registro())?.cuenta(c)?;
+            }
+            let cola: Vec<_> = comentarios::leer(&vault.comentarios_csv())?
+                .into_iter()
+                .filter(|c| cuenta.is_none_or(|x| x == c.cuenta))
+                .filter(|c| estado.is_none_or(|e| e == c.estado))
+                .collect();
+            if a.tiene("--json") {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&cola).map_err(|e| e.to_string())?
+                );
+            } else {
+                for c in &cola {
+                    println!(
+                        "#{:<3} {}  {:<8} {:<20} {:<10} {:<22} {}",
+                        c.id,
+                        c.fecha,
+                        c.cuenta,
+                        c.post,
+                        c.estado.nombre(),
+                        c.clase.nombre(),
+                        c.texto
+                    );
+                }
+            }
+            Ok(())
+        }
+        ["comentarios", "marcar", cuenta, ids] => {
+            a.solo(&["--vault", "--a"])?;
+            Registro::leer(&vault.registro())?.cuenta(cuenta)?;
+            let a_estado = comentarios::Estado::leer(a.valor("--a").ok_or("falta --a")?)?;
+            let ids = comentarios::leer_ids(ids)?;
+            comentarios::marcar(&vault.comentarios_csv(), cuenta, &ids, a_estado)?;
+            println!("{} comentario(s) → {}", ids.len(), a_estado.nombre());
+            Ok(())
+        }
+        ["comentarios", "lote", cuenta] => {
+            a.solo(&["--vault", "--fecha"])?;
+            Registro::leer(&vault.registro())?.cuenta(cuenta)?;
+            let cola = comentarios::leer(&vault.comentarios_csv())?;
+            let ruta = vault.lote_md(&fecha);
+            if let Some(dir) = ruta.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            }
+            std::fs::write(&ruta, comentarios::lote_md(&cola, cuenta, &fecha))
+                .map_err(|e| format!("{}: {e}", ruta.display()))?;
+            println!("escrita {}", ruta.display());
             Ok(())
         }
         ["pedir", cuenta, idea @ ..] if !idea.is_empty() => {

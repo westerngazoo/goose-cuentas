@@ -288,6 +288,16 @@ impl Vault {
         self.cuentas().join("estadisticas/seguidores.csv")
     }
 
+    /// La cola de comentarios con su borrador de respuesta.
+    pub fn comentarios_csv(&self) -> PathBuf {
+        self.cuentas().join("comentarios/comentarios.csv")
+    }
+
+    /// El lote del día que el dueño aprueba por número.
+    pub fn lote_md(&self, fecha: &str) -> PathBuf {
+        self.cuentas().join(format!("comentarios/lote-{fecha}.md"))
+    }
+
     pub fn resumen_md(&self) -> PathBuf {
         self.cuentas().join("resumen.md")
     }

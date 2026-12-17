@@ -15,6 +15,7 @@
 //! dueño copia de Instagram, con la fecha en que los copió.
 
 pub mod acciones;
+pub mod comentarios;
 pub mod estadisticas;
 pub mod hora;
 pub mod orden;
