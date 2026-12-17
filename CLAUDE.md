@@ -31,6 +31,7 @@ lee `README.md`, `docs/plan.md` y `docs/decisions.md`.
 - `src/resumen.rs`: el tablero (texto, JSON y `resumen.md`).
 - `src/publicado.rs`: la línea `estado:` del README, con lo anterior detrás.
 - `src/orden.rs`: lee `publicar/ORDEN.md` (secciones, entradas, caption, alt, estado) y reescribe solo la línea «Publicado» de una entrada (o la agrega al final de la entrada si falta).
+- `src/comentarios.rs`: la cola de comentarios con su borrador (`comentarios/comentarios.csv` en el vault) y el lote diario (`lote-AAAA-MM-DD.md`). Solo `duda-fisica` y `argumento-equipo` admiten borrador (se rechaza en el código); `nuevo → aprobado → publicado` y lo aprueba el dueño. No publica nada: «publica el lote» es un paso aparte, en `tareas/comentarios-fbf-borradores.md`.
 - `src/acciones.rs`: lo que hacen la línea de comandos y la interfaz, lo mismo para las dos.
 - `src/ui.rs` y `src/ui.html`: `cuentas ui`. Solo std, atado a 127.0.0.1, con el `Host` comprobado y los POST en JSON. Sin CDN. `/archivo` solo sirve MP4, PNG y TXT de dentro de `publicar/`, con `Range` para el video; `/api/revelar` abre el Finder solo sobre esos archivos. `/avatar?cuenta=` sirve el avatar que declara el repo de la cuenta, solo si es una imagen dentro de ese repo.
 - `src/main.rs`: la línea de comandos.
