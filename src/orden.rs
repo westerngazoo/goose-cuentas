@@ -28,6 +28,8 @@ pub struct Entrada {
     pub carpeta: String,
     pub publicado: bool,
     pub fecha: Option<String>,
+    /// «HH:MM», si la línea de estado trae `hora:` (las anteriores no).
+    pub hora: Option<String>,
     pub enlace: Option<String>,
     /// El caption y el texto alternativo tal como vienen en ORDEN.md.
     pub caption: Option<String>,
@@ -65,9 +67,10 @@ fn entre_comillas(linea: &str) -> Option<String> {
     Some(linea[a + 1..a + 1 + b].trim_end_matches('/').to_string())
 }
 
-/// `fecha: X · enlace: Y` de la línea de estado; los huecos (`______`, vacío,
-/// `(pendiente)`) son `None`.
-fn estado(linea: &str) -> (bool, Option<String>, Option<String>) {
+/// `fecha: X · hora: H · enlace: Y` de la línea de estado (`hora:` es
+/// opcional); los huecos (`______`, vacío, `(pendiente)`) son `None`.
+#[allow(clippy::type_complexity)]
+fn estado(linea: &str) -> (bool, Option<String>, Option<String>, Option<String>) {
     let publicado = linea.contains("[x]") || linea.contains("[X]");
     let campo = |k: &str| {
         let i = linea.find(k)? + k.len();
@@ -76,7 +79,7 @@ fn estado(linea: &str) -> (bool, Option<String>, Option<String>) {
         let v = resto[..fin].trim();
         (!v.is_empty() && !v.chars().all(|c| c == '_') && v != "(pendiente)").then(|| v.to_string())
     };
-    (publicado, campo("fecha:"), campo("enlace:"))
+    (publicado, campo("fecha:"), campo("hora:"), campo("enlace:"))
 }
 
 fn es_estado(linea: &str) -> bool {
@@ -123,6 +126,7 @@ pub fn parse(texto: &str) -> Vec<Seccion> {
                         carpeta: c,
                         publicado: false,
                         fecha: None,
+                        hora: None,
                         enlace: None,
                         caption: None,
                         alt: None,
@@ -157,9 +161,10 @@ pub fn parse(texto: &str) -> Vec<Seccion> {
             } else if es_estado(l) {
                 if let Some(e) = s.entradas.last_mut() {
                     if e.linea_estado.is_none() {
-                        let (p, f, en) = estado(l);
+                        let (p, f, h, en) = estado(l);
                         e.publicado = p;
                         e.fecha = f;
+                        e.hora = h;
                         e.enlace = en;
                         e.linea_estado = Some(i);
                     }
@@ -196,8 +201,9 @@ pub fn tiene(texto: &str, carpeta: &str) -> bool {
         .any(|e| e.carpeta == carpeta)
 }
 
-/// El texto con la entrada de `carpeta` marcada publicada en `fecha`, con su
-/// enlace si lo hay. Si ya estaba publicada, solo completa el enlace. Si la
+/// El texto con la entrada de `carpeta` marcada publicada en `fecha` (y a la
+/// `hora`, «HH:MM», si se da), con su enlace si lo hay. Si ya estaba
+/// publicada, solo completa el enlace y conserva su fecha y su hora. Si la
 /// entrada no tiene línea `Publicado`, se agrega (tras una línea en blanco)
 /// después de su última línea; el resto del texto no cambia.
 ///
@@ -208,6 +214,7 @@ pub fn marcar(
     carpeta: &str,
     fecha: &str,
     enlace: Option<&str>,
+    hora: Option<&str>,
 ) -> Result<String, String> {
     let carpeta = carpeta.trim_end_matches('/');
     let e = parse(texto)
@@ -223,6 +230,12 @@ pub fn marcar(
     } else {
         fecha.to_string()
     };
+    let hora = if e.publicado {
+        e.hora.clone().or_else(|| hora.map(str::to_string))
+    } else {
+        hora.map(str::to_string)
+    };
+    let hora = hora.map(|h| format!(" · hora: {h}")).unwrap_or_default();
     let enlace = enlace.unwrap_or("(pendiente)");
     let lineas: Vec<&str> = texto.split_inclusive('\n').collect();
     let mut out = String::with_capacity(texto.len() + 64);
@@ -232,7 +245,7 @@ pub fn marcar(
             let sangria = &vieja[..vieja.len() - vieja.trim_start().len()];
             let fin = &vieja[vieja.trim_end_matches(['\n', '\r']).len()..];
             let nueva =
-                format!("{sangria}- [x] Publicado · fecha: {fecha} · enlace: {enlace}{fin}");
+                format!("{sangria}- [x] Publicado · fecha: {fecha}{hora} · enlace: {enlace}{fin}");
             for (i, l) in lineas.iter().enumerate() {
                 out.push_str(if i == n { &nueva } else { l });
             }
@@ -245,7 +258,7 @@ pub fn marcar(
                         out.push('\n');
                     }
                     out.push_str(&format!(
-                        "\n- [x] Publicado · fecha: {fecha} · enlace: {enlace}\n"
+                        "\n- [x] Publicado · fecha: {fecha}{hora} · enlace: {enlace}\n"
                     ));
                 }
             }
@@ -340,7 +353,14 @@ Nada.
 
     #[test]
     fn marca_y_completa_el_enlace() {
-        let t = marcar(ORDEN, "publicar/rotor/nivel-1/rueda/", "2026-10-21", None).unwrap();
+        let t = marcar(
+            ORDEN,
+            "publicar/rotor/nivel-1/rueda/",
+            "2026-10-21",
+            None,
+            None,
+        )
+        .unwrap();
         assert!(
             t.contains("- [x] Publicado · fecha: 2026-10-21 · enlace: (pendiente)\n\n### Después")
         );
@@ -351,6 +371,7 @@ Nada.
             "publicar/rotor/nivel-1/rueda",
             "2026-10-22",
             Some("https://www.instagram.com/reel/x/"),
+            None,
         )
         .unwrap();
         let e = &parse(&u)[0].entradas[1];
@@ -360,11 +381,11 @@ Nada.
             Some("https://www.instagram.com/reel/x/")
         );
         assert!(
-            marcar(&u, "publicar/rotor/nivel-1/rueda", "2026-10-22", None)
+            marcar(&u, "publicar/rotor/nivel-1/rueda", "2026-10-22", None, None)
                 .unwrap_err()
                 .contains("ya está")
         );
-        assert!(marcar(ORDEN, "publicar/x", "2026-10-22", None)
+        assert!(marcar(ORDEN, "publicar/x", "2026-10-22", None, None)
             .unwrap_err()
             .contains("no tiene la carpeta"));
         // el resto del archivo no cambia
@@ -404,7 +425,14 @@ La cola se vació.
 
     #[test]
     fn marca_una_entrada_sin_linea_de_estado() {
-        let t = marcar(SIN_ESTADO, "publicar/fbf/biceps-guia", "2026-12-04", None).unwrap();
+        let t = marcar(
+            SIN_ESTADO,
+            "publicar/fbf/biceps-guia",
+            "2026-12-04",
+            None,
+            None,
+        )
+        .unwrap();
         assert!(t.contains(
             "#biceps\n```\n\n- [x] Publicado · fecha: 2026-12-04 · enlace: (pendiente)\n\n---\n\n## @otra"
         ));
@@ -425,6 +453,7 @@ La cola se vació.
             "publicar/fbf/biceps-guia",
             "2026-12-05",
             Some("https://www.instagram.com/reel/y/"),
+            None,
         )
         .unwrap();
         let e = &parse(&u)[0].entradas[0];
@@ -438,11 +467,77 @@ La cola se vació.
     #[test]
     fn marca_la_ultima_entrada_sin_estado_ni_salto_final() {
         let texto = "## @a\n\n### 1. Uno\n\n- **Carpeta:** `publicar/a/uno/`";
-        let t = marcar(texto, "publicar/a/uno", "2026-12-04", None).unwrap();
+        let t = marcar(texto, "publicar/a/uno", "2026-12-04", None, None).unwrap();
         assert_eq!(
             t,
             "## @a\n\n### 1. Uno\n\n- **Carpeta:** `publicar/a/uno/`\n\n- [x] Publicado · fecha: 2026-12-04 · enlace: (pendiente)\n"
         );
         assert!(parse(&t)[0].entradas[0].publicado);
+    }
+
+    #[test]
+    fn la_hora_se_escribe_y_se_lee() {
+        let t = marcar(
+            ORDEN,
+            "publicar/rotor/nivel-1/rueda",
+            "2026-12-16",
+            None,
+            Some("14:05"),
+        )
+        .unwrap();
+        assert!(
+            t.contains("- [x] Publicado · fecha: 2026-12-16 · hora: 14:05 · enlace: (pendiente)\n")
+        );
+        let e = &parse(&t)[0].entradas[1];
+        assert_eq!(e.fecha.as_deref(), Some("2026-12-16"));
+        assert_eq!(e.hora.as_deref(), Some("14:05"));
+        assert_eq!(e.enlace, None);
+        assert_eq!(t.lines().count(), ORDEN.lines().count());
+    }
+
+    #[test]
+    fn completar_el_enlace_conserva_la_hora_de_la_primera_vez() {
+        let t = marcar(
+            ORDEN,
+            "publicar/rotor/nivel-1/rueda",
+            "2026-12-16",
+            None,
+            Some("14:05"),
+        )
+        .unwrap();
+        let u = marcar(
+            &t,
+            "publicar/rotor/nivel-1/rueda",
+            "2026-12-17",
+            Some("https://www.instagram.com/reel/x/"),
+            Some("09:00"),
+        )
+        .unwrap();
+        let e = &parse(&u)[0].entradas[1];
+        assert_eq!(e.fecha.as_deref(), Some("2026-12-16"));
+        assert_eq!(e.hora.as_deref(), Some("14:05"));
+        assert_eq!(
+            e.enlace.as_deref(),
+            Some("https://www.instagram.com/reel/x/")
+        );
+    }
+
+    #[test]
+    fn una_entrada_vieja_sin_hora_sigue_leyendose_y_recibe_la_que_llega_con_el_enlace() {
+        // `frenar` ya estaba publicada (2026-10-19, enlace pendiente) y sin hora
+        let e = &parse(ORDEN)[0].entradas[0];
+        assert!(e.publicado);
+        assert_eq!(e.hora, None);
+        let u = marcar(
+            ORDEN,
+            "publicar/rotor/nivel-1/frenar",
+            "2026-12-17",
+            Some("https://www.instagram.com/reel/z/"),
+            Some("13:00"),
+        )
+        .unwrap();
+        let e = &parse(&u)[0].entradas[0];
+        assert_eq!(e.fecha.as_deref(), Some("2026-10-19"));
+        assert_eq!(e.hora.as_deref(), Some("13:00"));
     }
 }

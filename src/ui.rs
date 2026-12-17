@@ -170,6 +170,8 @@ struct PublicadoIn {
     enlace: Option<String>,
     #[serde(default)]
     fecha: Option<String>,
+    #[serde(default)]
+    hora: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -186,6 +188,8 @@ struct OrdenIn {
     enlace: Option<String>,
     #[serde(default)]
     fecha: Option<String>,
+    #[serde(default)]
+    hora: Option<String>,
 }
 
 fn leer<T: for<'de> Deserialize<'de>>(p: &Peticion) -> Result<T, Respuesta> {
@@ -230,7 +234,11 @@ pub fn responder(vault: &Vault, puerto: u16, hoy: &str, p: &Peticion) -> Respues
             Ok(x) => {
                 let fecha = vacio(x.fecha).unwrap_or_else(|| hoy.to_string());
                 let enlace = vacio(x.enlace);
-                acciones::marcar_orden(vault, &x.carpeta, &fecha, enlace.as_deref())
+                let hora = match crate::hora::resolver(x.hora.as_deref(), &fecha, hoy, crate::hora::ahora()) {
+                    Ok(h) => h,
+                    Err(e) => return Respuesta::error(400, &e),
+                };
+                acciones::marcar_orden(vault, &x.carpeta, &fecha, enlace.as_deref(), hora.as_deref())
                     .map(|hecho| json!({ "ok": hecho.join(" · ") }))
             }
             Err(r) => return r,
@@ -283,7 +291,11 @@ pub fn responder(vault: &Vault, puerto: u16, hoy: &str, p: &Peticion) -> Respues
             Ok(x) => {
                 let fecha = vacio(x.fecha).unwrap_or_else(|| hoy.to_string());
                 let enlace = vacio(x.enlace);
-                acciones::marcar_publicado(vault, &x.cuenta, &x.post, &fecha, enlace.as_deref())
+                let hora = match crate::hora::resolver(x.hora.as_deref(), &fecha, hoy, crate::hora::ahora()) {
+                    Ok(h) => h,
+                    Err(e) => return Respuesta::error(400, &e),
+                };
+                acciones::marcar_publicado(vault, &x.cuenta, &x.post, &fecha, enlace.as_deref(), hora.as_deref())
                     .map(|(readme, linea, repo)| {
                         json!({ "ok": format!("{readme}: {linea}"), "repo": repo.display().to_string() })
                     })
@@ -938,7 +950,7 @@ mod tests {
             &pet(
                 "POST",
                 "/api/orden/publicado",
-                r#"{"carpeta":"publicar/rotor/deriva","enlace":"https://www.instagram.com/reel/abc/"}"#,
+                r#"{"carpeta":"publicar/rotor/deriva","enlace":"https://www.instagram.com/reel/abc/","hora":"13:05"}"#,
             ),
         );
         assert_eq!(r.estado, 200, "{}", r.texto());
@@ -949,10 +961,18 @@ mod tests {
         );
         let orden = std::fs::read_to_string(repo.join("publicar/ORDEN.md")).unwrap();
         assert!(orden.contains(
-            "- [x] Publicado · fecha: 2026-10-21 · enlace: https://www.instagram.com/reel/abc/"
+            "- [x] Publicado · fecha: 2026-10-21 · hora: 13:05 · enlace: https://www.instagram.com/reel/abc/"
         ));
         let readme = std::fs::read_to_string(repo.join("posts/deriva/README.md")).unwrap();
-        assert!(readme.contains("publicado (2026-10-21, https://www.instagram.com/reel/abc/)"));
+        assert!(
+            readme.contains("publicado (2026-10-21 13:05, https://www.instagram.com/reel/abc/)")
+        );
+        // la hora se ve en /api/orden, con el día de la semana
+        let r = responder(&v, 7171, hoy, &pet("GET", "/api/orden", ""));
+        let j: serde_json::Value = serde_json::from_str(&r.texto()).unwrap();
+        let e = &j["secciones"][0]["paquetes"][0];
+        assert_eq!(e["hora"], "13:05");
+        assert_eq!(e["dia"], "miércoles");
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -1051,6 +1071,25 @@ mod tests {
         );
         let primero = std::fs::read_to_string(uno.join("publicar/ORDEN.md")).unwrap();
         assert!(primero.contains("- [ ] Publicado"), "{primero}");
+
+        // una hora mal escrita se rechaza sin tocar el archivo
+        let antes = std::fs::read_to_string(uno.join("publicar/ORDEN.md")).unwrap();
+        let r = responder(
+            &v,
+            7171,
+            hoy,
+            &pet(
+                "POST",
+                "/api/orden/publicado",
+                r#"{"carpeta":"publicar/rotor/deriva","hora":"25:99"}"#,
+            ),
+        );
+        assert_eq!(r.estado, 400, "{}", r.texto());
+        assert!(r.texto().contains("HH:MM"), "{}", r.texto());
+        assert_eq!(
+            std::fs::read_to_string(uno.join("publicar/ORDEN.md")).unwrap(),
+            antes
+        );
 
         // una carpeta que no está en ningún ORDEN.md es un error
         let r = responder(
