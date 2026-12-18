@@ -39,16 +39,20 @@ pub enum Clase {
     MencionCritica,
     Spam,
     MenorOSinContexto,
+    /// Praise or thanks: no reply is drafted; the standing rule (owner,
+    /// 2026-12-18) is to give it a like, and the queue records that as `gustado`.
+    Elogio,
 }
 
 impl Clase {
-    pub const TODAS: [Clase; 6] = [
+    pub const TODAS: [Clase; 7] = [
         Clase::DudaFisica,
         Clase::ArgumentoEquipo,
         Clase::SaludLesion,
         Clase::MencionCritica,
         Clase::Spam,
         Clase::MenorOSinContexto,
+        Clase::Elogio,
     ];
 
     pub fn nombre(self) -> &'static str {
@@ -59,6 +63,7 @@ impl Clase {
             Clase::MencionCritica => "mencion-critica",
             Clase::Spam => "spam",
             Clase::MenorOSinContexto => "menor-o-sin-contexto",
+            Clase::Elogio => "elogio",
         }
     }
 
@@ -86,6 +91,8 @@ pub enum Estado {
     Aprobado,
     Publicado,
     Descartado,
+    /// A praise comment that got its like (only `elogio` reaches this state).
+    Gustado,
 }
 
 impl Estado {
@@ -95,6 +102,7 @@ impl Estado {
             Estado::Aprobado => "aprobado",
             Estado::Publicado => "publicado",
             Estado::Descartado => "descartado",
+            Estado::Gustado => "gustado",
         }
     }
 
@@ -104,16 +112,19 @@ impl Estado {
             Estado::Aprobado,
             Estado::Publicado,
             Estado::Descartado,
+            Estado::Gustado,
         ]
         .into_iter()
         .find(|e| e.nombre() == s)
-        .ok_or_else(|| format!("estado «{s}»: nuevo, aprobado, publicado o descartado"))
+        .ok_or_else(|| {
+            format!("estado «{s}»: nuevo, aprobado, publicado, descartado o gustado")
+        })
     }
 
     fn puede_pasar_a(self, a: Estado) -> bool {
         matches!(
             (self, a),
-            (Estado::Nuevo, Estado::Aprobado | Estado::Descartado)
+            (Estado::Nuevo, Estado::Aprobado | Estado::Descartado | Estado::Gustado)
                 | (Estado::Aprobado, Estado::Publicado | Estado::Descartado)
         )
     }
@@ -250,8 +261,8 @@ pub fn agregar(ruta: &Path, n: &Nuevo, registro: &Registro) -> Result<Agregado, 
 /// Moves the comments `ids` of `cuenta` to `a`, all or nothing.
 ///
 /// Errors: an id that does not exist for that account; a transition that is
-/// not `nuevo → aprobado|descartado` or `aprobado → publicado|descartado`;
-/// approving a comment with no draft.
+/// not `nuevo → aprobado|descartado|gustado` or `aprobado → publicado|descartado`;
+/// approving a comment with no draft; liking (`gustado`) anything but an `elogio`.
 pub fn marcar(ruta: &Path, cuenta: &str, ids: &[u32], a: Estado) -> Result<(), String> {
     let mut cola = leer(ruta)?;
     for id in ids {
@@ -264,6 +275,12 @@ pub fn marcar(ruta: &Path, cuenta: &str, ids: &[u32], a: Estado) -> Result<(), S
                 "#{id}: de «{}» no se pasa a «{}»",
                 c.estado.nombre(),
                 a.nombre()
+            ));
+        }
+        if a == Estado::Gustado && c.clase != Clase::Elogio {
+            return Err(format!(
+                "#{id}: solo un elogio se marca «gustado» (es de clase «{}»)",
+                c.clase.nombre()
             ));
         }
         if a == Estado::Aprobado && c.borrador.is_empty() {
@@ -316,12 +333,13 @@ fn guardar(ruta: &Path, cola: &[Comentario]) -> Result<(), String> {
     std::fs::rename(&tmp, ruta).map_err(|e| format!("{}: {e}", ruta.display()))
 }
 
-/// The day's batch for the owner: every `nuevo` comment of `cuenta`, numbered
+/// The day's batch for the owner: every `nuevo` comment of `cuenta` (praise is
+/// left out: it needs no approval, only its like), numbered
 /// by id, with its class, its draft or why it has none.
 pub fn lote_md(cola: &[Comentario], cuenta: &str, fecha: &str) -> String {
     let nuevos: Vec<&Comentario> = cola
         .iter()
-        .filter(|c| c.cuenta == cuenta && c.estado == Estado::Nuevo)
+        .filter(|c| c.cuenta == cuenta && c.estado == Estado::Nuevo && c.clase != Clase::Elogio)
         .collect();
     let mut s = format!("# Lote de comentarios de {cuenta}, {fecha}\n\n");
     s.push_str(
@@ -428,6 +446,28 @@ mod tests {
         assert!(leer(&r).unwrap().is_empty());
         let sin = nuevo("Me duele el hombro al subir", Clase::SaludLesion, "");
         assert_eq!(agregar(&r, &sin, &reg), Ok(Agregado::Nuevo(1)));
+    }
+
+    #[test]
+    fn solo_un_elogio_se_marca_gustado_y_no_entra_al_lote() {
+        let (r, reg) = mundo("elogio");
+        agregar(&r, &nuevo("gracias manito", Clase::Elogio, ""), &reg).unwrap();
+        let mut b = nuevo("¿y con otra carga?", Clase::DudaFisica, "");
+        b.autor = "@otro".into();
+        agregar(&r, &b, &reg).unwrap();
+        assert!(marcar(&r, "fbf", &[2], Estado::Gustado).is_err());
+        marcar(&r, "fbf", &[1], Estado::Gustado).unwrap();
+        let cola = leer(&r).unwrap();
+        assert_eq!(cola[0].estado, Estado::Gustado);
+        assert!(marcar(&r, "fbf", &[1], Estado::Aprobado).is_err());
+        let md = lote_md(&leer(&r).unwrap(), "fbf", "2026-12-18");
+        assert!(!md.contains("gracias manito"), "{md}");
+    }
+
+    #[test]
+    fn el_elogio_no_admite_borrador() {
+        assert!(!Clase::Elogio.admite_borrador());
+        assert_eq!(Clase::leer("elogio").unwrap(), Clase::Elogio);
     }
 
     #[test]

@@ -31,9 +31,9 @@ uso: cuentas [--vault DIR] <comando>
 
   comentarios agregar <cuenta> <post> --autor A --texto T --clase C [--borrador B]
               [--nota TEXTO] [--fecha F]   un comentario leído y su borrador (solo duda-fisica
-                                  y argumento-equipo admiten borrador); no repite el mismo
+                                  y argumento-equipo admiten borrador; elogio se marca gustado); no repite el mismo
   comentarios ver [<cuenta>] [--estado E] [--json]
-  comentarios marcar <cuenta> <1,2,5> --a aprobado|descartado|publicado
+  comentarios marcar <cuenta> <1,2,5> --a aprobado|descartado|publicado|gustado
   comentarios lote <cuenta> [--fecha F]   escribe comentarios/lote-F.md con lo nuevo
 
   pedir <cuenta> <idea…>          pide un reel: un encargo en el repo de la cuenta
