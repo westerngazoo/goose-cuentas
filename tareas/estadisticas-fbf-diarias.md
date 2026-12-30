@@ -37,18 +37,41 @@ Depende de Chrome: la Mac despierta, Chrome abierto y con la sesión de
    hora (puede ser null). El caption está en `~/projects/rotorf-sico/publicar/fbf/<tema>/caption.txt`
    (su primera línea sirve para reconocer el reel). Si no hay ninguna, resume
    «nada que medir» y termina bien.
-2. **Chrome.** Carga las herramientas `mcp__claude-in-chrome__*` y abre
+2. **Chrome y cuenta.** Carga las herramientas `mcp__claude-in-chrome__*` y abre
    `https://www.instagram.com/fisicobuenfisico/reels/` en una pestaña nueva. Si hay
    login wall → regla 4. Si Chrome no responde → `FALLÓ: Chrome no está
-   disponible`, nada anotado.
-3. **Lectura por reel.** Reconoce el reel por la primera línea del caption (y la
-   fecha), ábrelo y busca «Ver estadísticas / View insights» (el panel
-   profesional). Lee los números **tal como se ven**: vistas, alcance, likes,
-   comentarios, guardados, compartidos y, si el panel los trae, % que se va antes de
-   3 s (`--salto`), tiempo medio de reproducción en segundos (`--medio`) y % de
-   vistas de no seguidores (`--nosegu`). Los «1,2 K» se anotan solo si la página
-   da el entero; si solo da «1,2 K», es redondeo: anota el entero que muestra la
-   vista de detalle, y si no existe, deja ese campo vacío.
+   disponible`, nada anotado. La cuenta activa debe ser @fisicobuenfisico (su perfil
+   muestra «Edit profile», no «Follow/Following»); si es otra, **no** cambies de
+   cuenta: termina con `FALLÓ: la sesión activa no es @fisicobuenfisico`.
+3. **Lectura por reel, en el panel web.** El panel de cada reel vive en
+   `https://www.instagram.com/insights/media/<id>/`. El `<id>` sale del código del
+   enlace del reel (`.../reel/<código>/`, está en la nota de la pieza):
+
+   ```
+   python3 -I -c 'import sys;A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";n=0
+   for c in sys.argv[1]: n=n*64+A.index(c)
+   print(n)' <código>
+   ```
+
+   Si la pieza no trae enlace, ábrelo desde la cuadrícula de reels del perfil
+   (reconócelo por la portada y la primera línea del caption) y usa el código de la
+   dirección. Navega al panel y léelo con `get_page_text` (sin clics). Si ves el video
+   o el caption de otro reel, no lo anotes. Correspondencia de campos:
+
+   | Panel | Bandera |
+   |---|---|
+   | Views | `--vistas` |
+   | Viewers | `--alcance` |
+   | Likes | `--likes` |
+   | Comments | `--comentarios` |
+   | Saves | `--guardados` |
+   | Shares | `--compartidos` |
+   | Follows | `--seguidores` |
+   | Views → Non-followers (%) | `--nosegu` |
+
+   El panel web **no** muestra el % que se va antes de 3 s ni el tiempo medio de
+   reproducción: `--salto` y `--medio` se omiten. Si el panel de un reel no abre,
+   anota solo lo que se vea en la página pública del reel y dilo en el resumen.
 4. **Ya medido hoy.** Antes de anotar, corre `cuentas stats ver fbf --json` y, si ya
    hay una fila de ese post con la fecha de hoy, **no** agregues otra (una fila por
    reel por día; las filas son solo de agregar).
@@ -56,8 +79,8 @@ Depende de Chrome: la Mac despierta, Chrome abierto y con la sesión de
 
    ```
    cuentas stats post fbf <tema> --vistas N --alcance N --likes N \
-     --comentarios N --guardados N --compartidos N [--salto N --medio S --nosegu N] \
-     --nota "edad ~Nh; ventana 72h: <sí|no>; leído por tarea diaria"
+     --comentarios N --guardados N --compartidos N --seguidores N --nosegu N \
+     --nota "edad ~Nh; ventana 72h: <sí|no>; leído por tarea diaria del panel web"
    ```
 
    `edad ~Nh` = horas desde `fecha` + `hora` de publicación (si falta la hora, di
@@ -68,7 +91,7 @@ Depende de Chrome: la Mac despierta, Chrome abierto y con la sesión de
    `estado.json`; la tarea no escribe ese archivo (regla 3).
 6. **Resumen** (lo último que respondes, corto, en español):
    - Una línea por reel: tema, edad, vistas (y cambio contra la última fila del
-     mismo reel), likes, comentarios, guardados, compartidos.
+     mismo reel), likes, comentarios, guardados, compartidos, seguidores ganados y % de no seguidores.
    - Qué reel se está moviendo hoy (el de más vistas ganadas desde su fila
      anterior) y si pasó las 72 h.
    - Del mejor reel del periodo (más vistas): su tendencia, con las filas que hay
