@@ -16,6 +16,12 @@ Si no, la tarea falla en voz alta y no escribe nada.
 
 ---
 
+> **Cambio del 2026-12-29 (orden del dueño: «sí, que publique sola»).** La tarea diaria ahora
+> **publica** las respuestas de clase `duda-fisica` y `argumento-equipo` (máximo 15 por noche),
+> desde la cuenta fisicobuenfisico, y revisa también Notificaciones > Comments. Salud, insultos,
+> menores, spam, DMs y lo que pida un número nuevo quedan para el dueño. Donde abajo se lea que la
+> Parte A no publica, manda esta nota.
+
 ## Reglas (no se negocian)
 
 1. **Parte A es de lectura en Instagram, con una sola excepción.** Nada de seguir, responder,
